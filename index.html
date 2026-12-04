@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>盤點掃描 v2</title>
+<title>盤點掃描 v3</title>
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--card:#f1f1f1;--ok:#1a7f37;--bad:#c62828;--ac:#0a58ca}
 @media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--card:#262626;--ok:#4cc26b;--bad:#ff6b6b;--ac:#6ea8fe}}
@@ -18,7 +18,7 @@ input{font:inherit;padding:9px;width:62%;border:1px solid #888;border-radius:8px
 .n{font-weight:700;min-width:2em;text-align:right}
 small{opacity:.7}
 </style></head><body>
-<h1>盤點掃描 <small>v2・隱形眼鏡＋保健品</small></h1>
+<h1>盤點掃描 <small>v3・隱形眼鏡＋保健品</small></h1>
 <video id="v" playsinline muted></video>
 <div><button id="bs">開始掃描</button><button id="bp" class="g">停止</button></div>
 <div id="st">按「開始掃描」，將條碼對準鏡頭。</div>
@@ -27,6 +27,7 @@ small{opacity:.7}
 <div><button id="bu" class="g">復原上一筆</button><button id="be">匯出彙總</button><button id="bd">匯出明細</button><button id="bc" class="g">清空</button></div>
 <div id="ls"></div>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 const KEY='inv_scan_v1',$=id=>document.getElementById(id);
 // 度數規則（以使用者提供對照表為準，查不到一律拒收）
@@ -52,13 +53,19 @@ function render(){const m=new Map();log.forEach(e=>{const r=m.get(e.c)||{n:0,t:0
 function accept(code,deg){log.push({c:code,t:Date.now()});save();render();msg(`✔ 已計入<br><b>${code}</b><br>${deg||'保健品'}`,'ok');beep(true)}
 function reject(e,code){msg(`✖ ${e}<br><b>${code}</b>`,'bad');beep(false)}
 let reader=null,ctrl=null,pend=null,pc=0,locked=false,gap=0;
-let dN=0,dO=0,dT='',dE='';
-function onRead(res,err){dN++;if(res){dO++;dT=res.getText()}else dE=(err&&err.name)||'';$('dbg').textContent=`嘗試${dN}次・讀到${dO}次・最後：${dT||'無'} ${dE}`;
- if(res){gap=0;const p=parse(res.getText());if(locked)return;
-  if(p.code===pend)pc++;else{pend=p.code;pc=1}
-  if(pc>=2){locked=true;p.err?reject(p.err,p.code):accept(p.code,p.deg)}  // 連續兩次讀到相同內容才計入
- }else if(++gap>=4){locked=false;pend=null;pc=0}  // 條碼離開畫面後才允許再計
-}
+let dN=0,dO=0,jN=0,jO=0,dT='',lastOk=0,tm=null;
+function dbg(){const v=$('v');$('dbg').textContent=`畫面${v.videoWidth}×${v.videoHeight}｜ZXing ${dO}/${dN}｜jsQR ${jO}/${jN}｜最後：${dT||'無'}`}
+function feed(t){dT=t;lastOk=Date.now();gap=0;const p=parse(t);if(locked)return;
+ if(p.code===pend)pc++;else{pend=p.code;pc=1}
+ if(pc>=2){locked=true;p.err?reject(p.err,p.code):accept(p.code,p.deg)}}  // 連續兩次讀到相同內容才計入
+function miss(){if(++gap>=4){locked=false;pend=null;pc=0}}  // 條碼離開畫面後才允許再計
+function onRead(res){dN++;if(res){dO++;feed(res.getText())}dbg()}
+function tick(){const v=$('v');if(!v.videoWidth||typeof jsQR==='undefined')return;
+ const c=tick.c||(tick.c=document.createElement('canvas')),x=c.getContext('2d',{willReadFrequently:true});
+ c.width=v.videoWidth;c.height=v.videoHeight;x.drawImage(v,0,0);
+ const d=x.getImageData(0,0,c.width,c.height),r=jsQR(d.data,c.width,c.height,{inversionAttempts:'dontInvert'});jN++;
+ if(r&&r.data){jO++;feed(r.data)}else if(Date.now()-lastOk>300)miss();dbg()}
+function loop(){try{tick()}catch(e){}tm=setTimeout(loop,60)}
 async function start(){
  if(typeof ZXing==='undefined'){msg('掃描函式庫載入失敗（需要網路），請改用手動輸入','bad');return}
  if(!window.isSecureContext||!navigator.mediaDevices){msg('需在 HTTPS 網址開啟才能使用相機','bad');return}
@@ -66,9 +73,9 @@ async function start(){
  const h=new Map(),F=ZXing.BarcodeFormat;
  h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[F.QR_CODE,F.CODE_128]);h.set(ZXing.DecodeHintType.TRY_HARDER,true);
  reader=new ZXing.BrowserMultiFormatReader(h,150);pend=null;pc=0;locked=false;gap=0;
- try{$('v').style.display='block';ctrl=await reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false},$('v'),onRead);msg('掃描中…')}
+ try{$('v').style.display='block';ctrl=await reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false},$('v'),onRead);msg('掃描中…');clearTimeout(tm);loop()}
  catch(e){$('v').style.display='none';msg('無法開啟相機：'+(e.message||e),'bad')}}
-function stop(){try{ctrl&&ctrl.stop()}catch(e){}try{reader&&reader.reset()}catch(e){}ctrl=null;$('v').style.display='none'}
+function stop(){clearTimeout(tm);try{ctrl&&ctrl.stop()}catch(e){}try{reader&&reader.reset()}catch(e){}ctrl=null;$('v').style.display='none'}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
 $('bs').onclick=start;$('bp').onclick=()=>{stop();msg('已停止')};
 function manual(){const p=parse($('mi').value);if(!$('mi').value.trim())return;p.err?reject(p.err,p.code):accept(p.code,p.deg);$('mi').value=''}
