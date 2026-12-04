@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>盤點掃描 v5</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>盤點掃描 v6</title>
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--card:#f1f1f1;--ok:#1a7f37;--bad:#c62828;--ac:#0a58ca}
 @media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--card:#262626;--ok:#4cc26b;--bad:#ff6b6b;--ac:#6ea8fe}}
 body{margin:0;padding:12px;font:16px/1.4 -apple-system,"PingFang TC","Noto Sans TC",sans-serif;background:var(--bg);color:var(--fg)}
 *{box-sizing:border-box}html,body{max-width:100%;overflow-x:hidden}h1{font-size:18px;margin:0 0 8px}
-video{width:100%;max-height:36vh;background:#000;border-radius:8px;display:none;object-fit:cover}
+#vw{display:none;position:relative;width:100%;height:34vh;overflow:hidden;border-radius:8px;background:#000}video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#roi{position:absolute;left:25%;top:10%;width:50%;height:80%;border:3px solid #4cc26b;border-radius:10px;box-shadow:0 0 0 999px rgba(0,0,0,.65);pointer-events:none}
 button{font:inherit;padding:10px 12px;margin:4px 4px 4px 0;border:0;border-radius:8px;background:var(--ac);color:#fff}
 button.g{background:var(--card);color:var(--fg)}
 #st{margin:8px 0;padding:10px;border-radius:8px;background:var(--card);border-left:6px solid var(--card);word-break:break-all}
@@ -16,10 +16,10 @@ button.g{background:var(--card);color:var(--fg)}
 input{font:inherit;padding:9px;width:62%;border:1px solid #888;border-radius:8px;background:var(--bg);color:var(--fg)}
 .row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--card);gap:8px;word-break:break-all}
 .n{font-weight:700;min-width:2em;text-align:right}
-small{opacity:.7}#bt{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:9;font-size:22px;padding:18px;margin:0;background:var(--ok);color:#fff}body{padding-bottom:100px}
+small{opacity:.7}#bt{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:9;font-size:22px;padding:18px;margin:0;background:var(--ok);color:#fff}body{padding-bottom:180px}
 </style></head><body>
-<h1>盤點掃描 <small>v5・隱形眼鏡＋保健品</small></h1>
-<video id="v" playsinline muted></video>
+<h1>盤點掃描 <small>v6・隱形眼鏡＋保健品</small></h1>
+<div id="vw"><video id="v" playsinline muted></video><div id="roi"></div></div>
 <div><button id="bs">開始掃描</button><button id="bp" class="g">停止</button></div>
 <button id="bt">讀取</button>
 <div id="st">按「開始掃描」，將條碼對準鏡頭。</div>
@@ -55,13 +55,18 @@ function accept(code,deg){log.push({c:code,t:Date.now()});save();render();msg(`�
 function reject(e,code){msg(`✖ ${e}<br><b>${code}</b>`,'bad');beep(false)}
 let reader=null,ctrl=null,pend=null,pc=0,locked=false,gap=0;
 let dN=0,dO=0,jN=0,jO=0,dT='',armed=false,armEnd=0,tm=null,busy=0,running=false;
+function roiVid(){const v=$('v'),b=$('vw').getBoundingClientRect(),W=v.videoWidth,H=v.videoHeight;if(!W||!b.width)return null;
+ const s=Math.max(b.width/W,b.height/H),ox=(W*s-b.width)/2,oy=(H*s-b.height)/2,f=(a,o)=>(a+o)/s;
+ const x0=Math.max(0,f(.25*b.width,ox)),y0=Math.max(0,f(.1*b.height,oy)),x1=Math.min(W,f(.75*b.width,ox)),y1=Math.min(H,f(.9*b.height,oy));
+ return{x:x0,y:y0,w:x1-x0,h:y1-y0}}  // 綠框在影像中的位置；只接受完整落在綠框內的條碼
 function dbg(){const v=$('v');$('dbg').textContent=`畫面${v.videoWidth}×${v.videoHeight}｜ZXing ${dO}/${dN}｜jsQR ${jO}/${jN}｜最後：${dT||'無'}`}
 function got(t){dT=t;if(!armed)return;armed=false;busy=Date.now()+500;const p=parse(t);p.err?reject(p.err,p.code):accept(p.code,p.deg)}  // 按下「讀取」後，第一次成功解碼只計一次
-function onRead(res){dN++;if(res){dO++;got(res.getText())}dbg()}
+function onRead(res){dN++;if(res){dO++;const R=roiVid(),P=res.getResultPoints?res.getResultPoints():[];
+ if(R&&P.length&&P.every(q=>q.getX()>=R.x&&q.getX()<=R.x+R.w&&q.getY()>=R.y&&q.getY()<=R.y+R.h))got(res.getText())}dbg()}
 function tick(){if(armed&&Date.now()>armEnd){armed=false;msg('未讀到，請對焦、讓 QR 放大後再按「讀取」','bad');beep(false)}
  const v=$('v');if(!armed||!v.videoWidth||typeof jsQR==='undefined')return;
  const c=tick.c||(tick.c=document.createElement('canvas')),x=c.getContext('2d',{willReadFrequently:true});
- c.width=v.videoWidth;c.height=v.videoHeight;x.drawImage(v,0,0);
+ const R=roiVid();if(!R)return;c.width=Math.round(R.w);c.height=Math.round(R.h);x.drawImage(v,R.x,R.y,R.w,R.h,0,0,c.width,c.height);
  const d=x.getImageData(0,0,c.width,c.height),r=jsQR(d.data,c.width,c.height,{inversionAttempts:'dontInvert'});jN++;
  if(r&&r.data){jO++;got(r.data)}dbg()}
 function loop(){try{tick()}catch(e){}tm=setTimeout(loop,60)}
@@ -73,9 +78,9 @@ async function start(){
  const h=new Map(),F=ZXing.BarcodeFormat;
  h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[F.QR_CODE,F.CODE_128]);h.set(ZXing.DecodeHintType.TRY_HARDER,true);
  reader=new ZXing.BrowserMultiFormatReader(h,150);pend=null;pc=0;locked=false;gap=0;
- try{$('v').style.display='block';ctrl=await reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false},$('v'),onRead);running=true;msg('已就緒：對焦後按下方「讀取」');clearTimeout(tm);loop()}
- catch(e){$('v').style.display='none';msg('無法開啟相機：'+(e.message||e),'bad')}}
-function stop(){running=false;armed=false;clearTimeout(tm);try{ctrl&&ctrl.stop()}catch(e){}try{reader&&reader.reset()}catch(e){}ctrl=null;$('v').style.display='none'}
+ try{$('vw').style.display='block';ctrl=await reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false},$('v'),onRead);running=true;msg('已就緒：把 QR 放進綠框、對焦後按「讀取」');clearTimeout(tm);loop()}
+ catch(e){$('vw').style.display='none';msg('無法開啟相機：'+(e.message||e),'bad')}}
+function stop(){running=false;armed=false;clearTimeout(tm);try{ctrl&&ctrl.stop()}catch(e){}try{reader&&reader.reset()}catch(e){}ctrl=null;$('vw').style.display='none'}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
 $('bs').onclick=start;$('bt').onclick=trigger;$('bp').onclick=()=>{stop();msg('已停止')};
 function manual(){const p=parse($('mi').value);if(!$('mi').value.trim())return;p.err?reject(p.err,p.code):accept(p.code,p.deg);$('mi').value=''}
