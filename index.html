@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>盤點掃描 v1</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--card:#f1f1f1;--ok:#1a7f37;--bad:#c62828;--ac:#0a58ca}
+@media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--card:#262626;--ok:#4cc26b;--bad:#ff6b6b;--ac:#6ea8fe}}
+body{margin:0;padding:12px;font:16px/1.4 -apple-system,"PingFang TC","Noto Sans TC",sans-serif;background:var(--bg);color:var(--fg)}
+h1{font-size:18px;margin:0 0 8px}
+video{width:100%;max-height:36vh;background:#000;border-radius:8px;display:none;object-fit:cover}
+button{font:inherit;padding:10px 12px;margin:4px 4px 4px 0;border:0;border-radius:8px;background:var(--ac);color:#fff}
+button.g{background:var(--card);color:var(--fg)}
+#st{margin:8px 0;padding:10px;border-radius:8px;background:var(--card);border-left:6px solid var(--card);word-break:break-all}
+#st.ok{border-color:var(--ok)}#st.bad{border-color:var(--bad);color:var(--bad)}
+#st b{font-size:20px}
+input{font:inherit;padding:9px;width:62%;border:1px solid #888;border-radius:8px;background:var(--bg);color:var(--fg)}
+.row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--card);gap:8px;word-break:break-all}
+.n{font-weight:700;min-width:2em;text-align:right}
+small{opacity:.7}
+</style></head><body>
+<h1>盤點掃描 <small>v1・隱形眼鏡＋保健品</small></h1>
+<video id="v" playsinline muted></video>
+<div><button id="bs">開始掃描</button><button id="bp" class="g">停止</button></div>
+<div id="st">按「開始掃描」，將條碼對準鏡頭。</div>
+<div><input id="mi" placeholder="手動輸入料號" autocapitalize="characters" autocomplete="off"><button id="bm" class="g">加入</button></div>
+<p id="sum"></p><div id="warn" style="color:var(--bad)"></div>
+<div><button id="bu" class="g">復原上一筆</button><button id="be">匯出彙總</button><button id="bd">匯出明細</button><button id="bc" class="g">清空</button></div>
+<div id="ls"></div>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+const KEY='inv_scan_v1',$=id=>document.getElementById(id);
+// 度數規則（以使用者提供對照表為準，查不到一律拒收）
+const SPH={};
+"0.00:000000,-1.00:040000,-1.25:050000,-1.50:060000,-1.75:070000,-2.00:080000,-2.25:090000,-2.50:100000,-2.75:110000,-3.00:120000,-3.25:130000,-3.50:140000,-3.75:150000,-4.00:160000,-4.25:170000,-4.50:180000,-4.75:190000,-5.00:200000,-5.25:210000,-5.50:220000,-5.75:230000,-6.00:240000,-6.50:260000,-7.00:280000,-7.50:300000,-8.00:320000,-8.50:340000,-9.00:360000,-9.50:380000,-10.00:400000,-10.50:420000,-11.00:440000,-11.50:460000,-12.00:480000".split(',').forEach(p=>{const[a,b]=p.split(':');SPH[b]=a});
+const CYL={"300":["-0.75",180],"500":["-1.25",180],"700":["-1.75",180],"316":["-0.75",160],"516":["-1.25",160],"716":["-1.75",160],"302":["-0.75",20],"502":["-1.25",20],"702":["-1.75",20],"309":["-0.75",90],"509":["-1.25",90],"709":["-1.75",90]};
+function degree(c){const t=c.slice(10),l3=t.slice(3);
+ if(l3==='000')return SPH[t]||null;
+ const s=SPH[t.slice(0,3)+'000'],y=CYL[l3];return(s&&y)?`${s} / 散光${y[0]} 軸${y[1]}`:null}
+function parse(raw){const code=String(raw).split(',')[0].trim().toUpperCase();
+ if(/^\d{16}$/.test(code)){const d=degree(code);return d?{code,deg:d}:{code,err:'16碼末六碼不在度數規則內，請重掃或核對'}}
+ if(/^[A-Z0-9]{13}$/.test(code))return{code};
+ if(/^\d{8}$/.test(code))return{code,err:'8碼為鏡框，另行盤點，未計入'};
+ return{code,err:'料號格式不符（需 16 碼或 13 碼）'}}
+let log=[];try{log=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(log));$('warn').textContent=''}catch(e){$('warn').textContent='⚠ 無法自動儲存，請盡快匯出'}}
+function msg(h,k){const s=$('st');s.className=k||'';s.innerHTML=h}
+let ac=null;
+function beep(ok){if(!ac)return;try{const f=ok?[880]:[220,220];f.forEach((hz,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=hz;o.connect(g);g.connect(ac.destination);g.gain.value=.15;const t=ac.currentTime+i*.18;o.start(t);o.stop(t+.12)})}catch(e){}}
+function render(){const m=new Map();log.forEach(e=>{const r=m.get(e.c)||{n:0,t:0};r.n++;r.t=e.t;m.set(e.c,r)});
+ $('sum').innerHTML=`合計 <b>${log.length}</b> 盒・<b>${m.size}</b> 種料號`;
+ $('ls').innerHTML=[...m].sort((a,b)=>b[1].t-a[1].t).map(([c,r])=>`<div class="row"><span>${c}<br><small>${c.length===16?degree(c):'保健品'}</small></span><span class="n">${r.n}</span></div>`).join('')}
+function accept(code,deg){log.push({c:code,t:Date.now()});save();render();msg(`✔ 已計入<br><b>${code}</b><br>${deg||'保健品'}`,'ok');beep(true)}
+function reject(e,code){msg(`✖ ${e}<br><b>${code}</b>`,'bad');beep(false)}
+let reader=null,ctrl=null,pend=null,pc=0,locked=false,gap=0;
+function onRead(res){
+ if(res){gap=0;const p=parse(res.getText());if(locked)return;
+  if(p.code===pend)pc++;else{pend=p.code;pc=1}
+  if(pc>=2){locked=true;p.err?reject(p.err,p.code):accept(p.code,p.deg)}  // 連續兩次讀到相同內容才計入
+ }else if(++gap>=4){locked=false;pend=null;pc=0}  // 條碼離開畫面後才允許再計
+}
+async function start(){
+ if(typeof ZXing==='undefined'){msg('掃描函式庫載入失敗（需要網路），請改用手動輸入','bad');return}
+ if(!window.isSecureContext||!navigator.mediaDevices){msg('需在 HTTPS 網址開啟才能使用相機','bad');return}
+ stop();ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume&&ac.resume();
+ const h=new Map(),F=ZXing.BarcodeFormat;
+ h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[F.CODE_128,F.CODE_39,F.EAN_13,F.ITF,F.QR_CODE,F.DATA_MATRIX]);h.set(ZXing.DecodeHintType.TRY_HARDER,true);
+ reader=new ZXing.BrowserMultiFormatReader(h,150);pend=null;pc=0;locked=false;gap=0;
+ try{$('v').style.display='block';ctrl=await reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false},$('v'),onRead);msg('掃描中…')}
+ catch(e){$('v').style.display='none';msg('無法開啟相機：'+(e.message||e),'bad')}}
+function stop(){try{ctrl&&ctrl.stop()}catch(e){}try{reader&&reader.reset()}catch(e){}ctrl=null;$('v').style.display='none'}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+$('bs').onclick=start;$('bp').onclick=()=>{stop();msg('已停止')};
+function manual(){const p=parse($('mi').value);if(!$('mi').value.trim())return;p.err?reject(p.err,p.code):accept(p.code,p.deg);$('mi').value=''}
+$('bm').onclick=manual;$('mi').onkeydown=e=>{if(e.key==='Enter')manual()};
+$('bu').onclick=()=>{const e=log.pop();if(e){save();render();msg(`已復原：${e.c}`)}};
+$('bc').onclick=()=>{if(log.length&&confirm(`確定清空全部 ${log.length} 筆紀錄？（無法復原）`)){log=[];save();render();msg('已清空')}};
+const T=c=>'"=""'+c+'"""';  // 料號以文字格式匯出，避免 Excel 將 16 碼轉成科學記號而失真
+const pad=n=>String(n).padStart(2,'0');
+function fmt(t,s){const d=new Date(t);return s?`${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`:`${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`}
+function dl(name,text){const b=new Blob(['\ufeff'+text],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}
+$('be').onclick=()=>{if(!log.length)return;const m=new Map();log.forEach(e=>m.set(e.c,(m.get(e.c)||0)+1));
+ dl(`盤點彙總_${fmt(Date.now(),1)}.csv`,'料號,數量\r\n'+[...m].sort().map(([c,n])=>`${T(c)},${n}`).join('\r\n'))};
+$('bd').onclick=()=>{if(!log.length)return;dl(`盤點明細_${fmt(Date.now(),1)}.csv`,'序號,時間,料號\r\n'+log.map((e,i)=>`${i+1},${fmt(e.t)},${T(e.c)}`).join('\r\n'))};
+render();
+</script></body></html>
