@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>盤點掃描 v1</title>
+<title>盤點掃描 v2</title>
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--card:#f1f1f1;--ok:#1a7f37;--bad:#c62828;--ac:#0a58ca}
 @media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--card:#262626;--ok:#4cc26b;--bad:#ff6b6b;--ac:#6ea8fe}}
@@ -18,12 +18,12 @@ input{font:inherit;padding:9px;width:62%;border:1px solid #888;border-radius:8px
 .n{font-weight:700;min-width:2em;text-align:right}
 small{opacity:.7}
 </style></head><body>
-<h1>盤點掃描 <small>v1・隱形眼鏡＋保健品</small></h1>
+<h1>盤點掃描 <small>v2・隱形眼鏡＋保健品</small></h1>
 <video id="v" playsinline muted></video>
 <div><button id="bs">開始掃描</button><button id="bp" class="g">停止</button></div>
 <div id="st">按「開始掃描」，將條碼對準鏡頭。</div>
 <div><input id="mi" placeholder="手動輸入料號" autocapitalize="characters" autocomplete="off"><button id="bm" class="g">加入</button></div>
-<p id="sum"></p><div id="warn" style="color:var(--bad)"></div>
+<small id="dbg"></small><p id="sum"></p><div id="warn" style="color:var(--bad)"></div>
 <div><button id="bu" class="g">復原上一筆</button><button id="be">匯出彙總</button><button id="bd">匯出明細</button><button id="bc" class="g">清空</button></div>
 <div id="ls"></div>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
@@ -52,7 +52,8 @@ function render(){const m=new Map();log.forEach(e=>{const r=m.get(e.c)||{n:0,t:0
 function accept(code,deg){log.push({c:code,t:Date.now()});save();render();msg(`✔ 已計入<br><b>${code}</b><br>${deg||'保健品'}`,'ok');beep(true)}
 function reject(e,code){msg(`✖ ${e}<br><b>${code}</b>`,'bad');beep(false)}
 let reader=null,ctrl=null,pend=null,pc=0,locked=false,gap=0;
-function onRead(res){
+let dN=0,dO=0,dT='',dE='';
+function onRead(res,err){dN++;if(res){dO++;dT=res.getText()}else dE=(err&&err.name)||'';$('dbg').textContent=`嘗試${dN}次・讀到${dO}次・最後：${dT||'無'} ${dE}`;
  if(res){gap=0;const p=parse(res.getText());if(locked)return;
   if(p.code===pend)pc++;else{pend=p.code;pc=1}
   if(pc>=2){locked=true;p.err?reject(p.err,p.code):accept(p.code,p.deg)}  // 連續兩次讀到相同內容才計入
@@ -63,9 +64,9 @@ async function start(){
  if(!window.isSecureContext||!navigator.mediaDevices){msg('需在 HTTPS 網址開啟才能使用相機','bad');return}
  stop();ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume&&ac.resume();
  const h=new Map(),F=ZXing.BarcodeFormat;
- h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[F.CODE_128,F.CODE_39,F.EAN_13,F.ITF,F.QR_CODE,F.DATA_MATRIX]);h.set(ZXing.DecodeHintType.TRY_HARDER,true);
+ h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[F.QR_CODE,F.CODE_128]);h.set(ZXing.DecodeHintType.TRY_HARDER,true);
  reader=new ZXing.BrowserMultiFormatReader(h,150);pend=null;pc=0;locked=false;gap=0;
- try{$('v').style.display='block';ctrl=await reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false},$('v'),onRead);msg('掃描中…')}
+ try{$('v').style.display='block';ctrl=await reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false},$('v'),onRead);msg('掃描中…')}
  catch(e){$('v').style.display='none';msg('無法開啟相機：'+(e.message||e),'bad')}}
 function stop(){try{ctrl&&ctrl.stop()}catch(e){}try{reader&&reader.reset()}catch(e){}ctrl=null;$('v').style.display='none'}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
